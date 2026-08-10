@@ -6,31 +6,34 @@ import 'package:path/path.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const BooksApp());
+  runApp(const LibraryApp());
 }
 
-class BooksApp extends StatelessWidget {
-  const BooksApp({super.key});
+class LibraryApp extends StatelessWidget {
+  const LibraryApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'إدارة المكتبة',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(primarySwatch: Colors.blue, useMaterial3: true),
-      home: const BooksHomeScreen(),
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        useMaterial3: true,
+      ),
+      home: const LibraryHomeScreen(),
     );
   }
 }
 
-class BooksHomeScreen extends StatefulWidget {
-  const BooksHomeScreen({super.key});
+class LibraryHomeScreen extends StatefulWidget {
+  const LibraryHomeScreen({super.key});
 
   @override
-  State<BooksHomeScreen> createState() => _BooksHomeScreenState();
+  State<LibraryHomeScreen> createState() => _LibraryHomeScreenState();
 }
 
-class _BooksHomeScreenState extends State<BooksHomeScreen> {
+class _LibraryHomeScreenState extends State<LibraryHomeScreen> {
   Database? _database;
   List<Map<String, dynamic>> _books = [];
   List<Map<String, dynamic>> _filteredBooks = [];
@@ -44,46 +47,40 @@ class _BooksHomeScreenState extends State<BooksHomeScreen> {
   }
 
   Future<void> _initDatabase() async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, 'el_new.db');
+    try {
+      final dbPath = await getDatabasesPath();
+      final path = join(dbPath, 'el_new.db');
 
-    final exists = await databaseExists(path);
-    if (!exists) {
-      try {
-        await Directory(dirname(path)).create(recursive: true);
-        ByteData data = await rootBundle.load('assets/el_new.db');
-        List<int> bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-        await File(path).writeAsBytes(bytes, flush: true);
-      } catch (e) {}
+      // نسخ قاعدة البيانات من الـ assets لو مش موجودة
+      final exists = await databaseExists(path);
+      if (!exists) {
+        try {
+          await Directory(dirname(path)).create(recursive: true);
+          ByteData data = await rootBundle.load('assets/el_new.db');
+          List<int> bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+          await File(path).writeAsBytes(bytes, flush: true);
+        } catch (_) {}
+      }
+
+      _database = await openDatabase(path);
+      await _loadBooks();
+    } catch (e) {
+      setState(() => _isLoading = false);
     }
-
-    _database = await openDatabase(
-      path,
-      version: 1,
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE IF NOT EXISTS books (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            issue_date TEXT,
-            price REAL DEFAULT 0.0
-          )
-        ''');
-      },
-    );
-
-    _loadBooks();
   }
 
   Future<void> _loadBooks() async {
+    if (_database == null) return;
     setState(() => _isLoading = true);
-    if (_database != null) {
-      final List<Map<String, dynamic>> books = await _database!.query('books', orderBy: 'id DESC');
+    try {
+      final books = await _database!.query('books', orderBy: 'id DESC');
       setState(() {
         _books = books;
         _filteredBooks = books;
         _isLoading = false;
       });
+    } catch (e) {
+      setState(() => _isLoading = false);
     }
   }
 
@@ -128,7 +125,7 @@ class _BooksHomeScreenState extends State<BooksHomeScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(book == null ? 'إضافة كتاب جديد' : 'تعديل كتاب', textDirection: TextDirection.rtl),
+        title: Text(book == null ? 'إضافة كتاب جديد' : 'تعديل الكتاب', textDirection: TextDirection.rtl),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -145,7 +142,11 @@ class _BooksHomeScreenState extends State<BooksHomeScreen> {
               final date = dateController.text.trim();
               final price = double.tryParse(priceController.text) ?? 0.0;
               if (name.isNotEmpty) {
-                if (book == null) { _addBook(name, date, price); } else { _updateBook(book['id'], name, date, price); }
+                if (book == null) {
+                  _addBook(name, date, price);
+                } else {
+                  _updateBook(book['id'], name, date, price);
+                }
                 Navigator.pop(context);
               }
             },
@@ -161,7 +162,11 @@ class _BooksHomeScreenState extends State<BooksHomeScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('إدارة المكتبة', style: TextStyle(fontWeight: FontWeight.bold)), centerTitle: true, backgroundColor: Colors.blueAccent, foregroundColor: Colors.white),
+        appBar: AppBar(
+          title: const Text('إدارة المكتبة (موبايل)', style: TextStyle(fontWeight: FontWeight.bold)),
+          centerTitle: true,
+          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+        ),
         body: Column(
           children: [
             Padding(
@@ -209,8 +214,6 @@ class _BooksHomeScreenState extends State<BooksHomeScreen> {
           onPressed: () => _showBookDialog(),
           icon: const Icon(Icons.add),
           label: const Text('إضافة كتاب'),
-          backgroundColor: Colors.green,
-          foregroundColor: Colors.white,
         ),
       ),
     );
